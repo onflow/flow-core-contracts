@@ -999,26 +999,16 @@ access(all) contract FlowStakingCollection {
             if let delegatorID = delegatorID {
                 let delegator = self.borrowDelegator(nodeID: nodeID, delegatorID: delegatorID)
                     ?? panic("FlowStakingCollection.StakingCollection.withdrawRewardedTokensAsVault: delegator does not exist in the collection")
-                self.unlockedTokensUsed = self.unlockedTokensUsed + amount
-                let tokens <- delegator.withdrawRewardedTokens(amount: amount)
-                assert(
-                    tokens.balance <= self.unlockedTokensUsed + self.lockedTokensUsed,
-                    message: "FlowStakingCollection.StakingCollection.withdrawRewardedTokensAsVault: Cannot return more FLOW to the caller than is already in use for staking."
-                )
-                self.unlockedTokensUsed = self.unlockedTokensUsed - tokens.balance
-                return <- tokens
+                // rewards are newly minted and pass straight through, so no
+                // unlockedTokensUsed adjustment is needed (it would net to zero)
+                return <- delegator.withdrawRewardedTokens(amount: amount)
             }
 
             let node = self.borrowNode(nodeID)
                 ?? panic("FlowStakingCollection.StakingCollection.withdrawRewardedTokensAsVault: node does not exist in the collection")
-            self.unlockedTokensUsed = self.unlockedTokensUsed + amount
-            let tokens <- node.withdrawRewardedTokens(amount: amount)
-            assert(
-                tokens.balance <= self.unlockedTokensUsed + self.lockedTokensUsed,
-                message: "FlowStakingCollection.StakingCollection.withdrawRewardedTokensAsVault: Cannot return more FLOW to the caller than is already in use for staking."
-            )
-            self.unlockedTokensUsed = self.unlockedTokensUsed - tokens.balance
-            return <- tokens
+            // rewards are newly minted and pass straight through, so no
+            // unlockedTokensUsed adjustment is needed (it would net to zero)
+            return <- node.withdrawRewardedTokens(amount: amount)
         }
 
         // Closers

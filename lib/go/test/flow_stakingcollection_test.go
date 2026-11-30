@@ -3085,3 +3085,90 @@ func TestStakingCollectionRegisterMultipleNodes(t *testing.T) {
 	})
 
 }
+
+// The …AsVault variants return the withdrawn vault to the caller instead of
+// depositing it into the collection's own vault. They are only for collections
+// WITHOUT a locked account (see the guard test above), so this exercises the
+// happy path on an unlocked collection: register a node, stake it, request
+// unstaking, end the epoch so the tokens land in tokensUnstaked, then withdraw
+// them as a vault and assert the caller's balance actually grew.
+func TestStakingCollectionWithdrawAsVault(t *testing.T) {
+	b, adapter, accountKeys, env := newTestSetup(t)
+	idTableAccountKey, idTableSigner := accountKeys.NewWithSigner()
+	initializeAllEpochContracts(t, b, idTableAccountKey, idTableSigner, &env,
+		startEpochCounter, numEpochViews, numStakingViews, numDKGViews,
+		numClusters, randomSource, rewardIncreaseFactor)
+
+	adminAccountKey, adminSigner := accountKeys.NewWithSigner()
+	adminAddress, _ := adapter.CreateAccount(context.Background(), []*flow.AccountKey{adminAccountKey}, nil)
+	deployAllCollectionContracts(t, b, adapter, accountKeys, &env, adminAddress, adminSigner)
+
+	// an UNLOCKED account — the AsVault variants require lockedVault == nil
+	account, _, signer := newAccountWithAddress(b, accountKeys)
+	mintTokensForAccount(t, b, env, account, "1000000.0")
+
+	tx := createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionSetup(env), account)
+	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
+
+	nodeID := "0000000000000000000000000000000000000000000000000000000000000005"
+	_, stakingKey, stakingPOP, _, networkingKey := generateKeysForNodeRegistration(t)
+	tx = createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionRegisterNode(env), account)
+	tx.AddArgument(CadenceString(nodeID))
+	tx.AddArgument(cadence.NewUInt8(5)) // Access node (min 100 FLOW)
+	tx.AddArgument(CadenceString(getNetworkingAddress(505)))
+	tx.AddArgument(CadenceString(networkingKey))
+	tx.AddArgument(CadenceString(stakingKey))
+	tx.AddArgument(CadenceString(stakingPOP))
+	tx.AddArgument(CadenceUFix64("100.0"))
+	tx.AddArgument(CadenceString(""))
+	tx.AddArgument(cadence.NewUInt8(1))
+	tx.AddArgument(cadence.NewUInt8(1))
+	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
+
+	balanceScript := []byte("import FungibleToken from 0x" + env.FungibleTokenAddress +
+		"\nimport FlowToken from 0x" + env.FlowTokenAddress +
+		"\naccess(all) fun main(addr: Address): UFix64 {" +
+		"\n    return getAccount(addr).capabilities.borrow<&{FungibleToken.Balance}>(/public/flowTokenBalance)!.balance" +
+		"\n}")
+
+	// stake the node (end the auction), request unstaking, then end the auction
+	// again so the tokens move to tokensUnstaked
+	endStakingMoveTokens(t, b, env, flow.HexToAddress(env.IDTableAddress), idTableSigner, []string{nodeID})
+
+	tx = createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionRequestUnstaking(env), account)
+	tx.AddArgument(CadenceString(nodeID))
+	tx.AddArgument(cadence.NewOptional(nil))
+	tx.AddArgument(CadenceUFix64("100.0"))
+	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
+
+	endStakingMoveTokens(t, b, env, flow.HexToAddress(env.IDTableAddress), idTableSigner, []string{nodeID})
+	// requested -> unstaking on the first epoch end, unstaking -> unstaked on
+	// the next, so one more
+	endStakingMoveTokens(t, b, env, flow.HexToAddress(env.IDTableAddress), idTableSigner, []string{nodeID})
+
+	before := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+
+	// the happy path: this succeeds on an unlocked collection
+	tx = createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionWithdrawUnstakedTokensAsVault(env), account)
+	tx.AddArgument(CadenceString(nodeID))
+	tx.AddArgument(cadence.NewOptional(nil))
+	tx.AddArgument(CadenceUFix64("100.0"))
+	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
+
+	after := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+
+	// the returned vault really landed in the caller's account
+	assertEqual(t, CadenceUFix64("100.0"), after.(cadence.UFix64)-before.(cadence.UFix64))
+
+	// and the node no longer holds those tokens as unstaked
+	verifyStakingInfo(t, b, env, StakingInfo{
+		nodeID:                   nodeID,
+		delegatorID:              0,
+		tokensCommitted:          "0.0",
+		tokensStaked:             "0.0",
+		tokensRequestedToUnstake: "0.0",
+		tokensUnstaking:          "0.0",
+		tokensUnstaked:           "0.0",
+		tokensRewarded:           "0.0",
+	})
+}
