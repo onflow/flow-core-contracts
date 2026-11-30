@@ -3107,6 +3107,11 @@ func TestStakingCollectionWithdrawAsVault(t *testing.T) {
 	account, _, signer := newAccountWithAddress(b, accountKeys)
 	mintTokensForAccount(t, b, env, account, "1000000.0")
 
+	// the vault is routed HERE, not to the signer: that is the whole point of
+	// the AsVault variants (the caller decides where the funds go)
+	recipient, _, _ := newAccountWithAddress(b, accountKeys)
+	mintTokensForAccount(t, b, env, recipient, "10.0")
+
 	tx := createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionSetup(env), account)
 	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
 
@@ -3146,19 +3151,24 @@ func TestStakingCollectionWithdrawAsVault(t *testing.T) {
 	// the next, so one more
 	endStakingMoveTokens(t, b, env, flow.HexToAddress(env.IDTableAddress), idTableSigner, []string{nodeID})
 
-	before := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+	beforeSigner := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+	beforeRecipient := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(recipient))})
 
 	// the happy path: this succeeds on an unlocked collection
-	tx = createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionWithdrawUnstakedTokensAsVault(env), account)
+	tx = createTxWithTemplateAndAuthorizer(b, templates.GenerateCollectionWithdrawUnstakedTokensAsVaultToAccount(env), account)
 	tx.AddArgument(CadenceString(nodeID))
 	tx.AddArgument(cadence.NewOptional(nil))
 	tx.AddArgument(CadenceUFix64("100.0"))
+	tx.AddArgument(cadence.Address(recipient))
 	signAndSubmit(t, b, tx, []flow.Address{account}, []crypto.Signer{signer}, false)
 
-	after := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+	afterSigner := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(account))})
+	afterRecipient := executeScriptAndCheck(t, b, balanceScript, [][]byte{jsoncdc.MustEncode(cadence.Address(recipient))})
 
-	// the returned vault really landed in the caller's account
-	assertEqual(t, CadenceUFix64("100.0"), after.(cadence.UFix64)-before.(cadence.UFix64))
+	// the returned vault was routed to the recipient — and NOT to the signer,
+	// which is what distinguishes AsVault from the deposit-into-own-vault path
+	assertEqual(t, CadenceUFix64("100.0"), afterRecipient.(cadence.UFix64)-beforeRecipient.(cadence.UFix64))
+	assertEqual(t, beforeSigner, afterSigner)
 
 	// and the node no longer holds those tokens as unstaked
 	verifyStakingInfo(t, b, env, StakingInfo{

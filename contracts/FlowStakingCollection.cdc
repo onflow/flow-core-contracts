@@ -980,10 +980,10 @@ access(all) contract FlowStakingCollection {
         /// depositing them into the collection's own vault.
         ///
         /// The rewards counterpart of `withdrawUnstakedTokensAsVault`; same
-        /// unlocked-only restriction. The `unlockedTokensUsed` bookkeeping
-        /// mirrors `withdrawRewardedTokens`: rewards are newly minted and not
-        /// yet reflected in the tokens-used fields, so they are added before
-        /// the withdrawal and removed as they leave.
+        /// unlocked-only restriction. No `unlockedTokensUsed` adjustment is
+        /// needed: rewards are newly minted and pass straight through, so the
+        /// `+amount` / `-balance` pair `withdrawRewardedTokens` performs nets to
+        /// zero.
         access(CollectionOwner) fun withdrawRewardedTokensAsVault(
             nodeID: String,
             delegatorID: UInt32?,
