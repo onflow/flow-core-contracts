@@ -958,7 +958,7 @@ access(all) contract FlowStakingCollection {
                     ?? panic("FlowStakingCollection.StakingCollection.withdrawUnstakedTokensAsVault: delegator does not exist in the collection")
                 let tokens <- delegator.withdrawUnstakedTokens(amount: amount)
                 assert(
-                    tokens.balance <= self.unlockedTokensUsed + self.lockedTokensUsed,
+                    tokens.balance <= self.unlockedTokensUsed,
                     message: "FlowStakingCollection.StakingCollection.withdrawUnstakedTokensAsVault: Cannot return more FLOW to the caller than is already in use for staking."
                 )
                 self.unlockedTokensUsed = self.unlockedTokensUsed - tokens.balance
@@ -969,7 +969,7 @@ access(all) contract FlowStakingCollection {
                 ?? panic("FlowStakingCollection.StakingCollection.withdrawUnstakedTokensAsVault: node does not exist in the collection")
             let tokens <- node.withdrawUnstakedTokens(amount: amount)
             assert(
-                tokens.balance <= self.unlockedTokensUsed + self.lockedTokensUsed,
+                tokens.balance <= self.unlockedTokensUsed,
                 message: "FlowStakingCollection.StakingCollection.withdrawUnstakedTokensAsVault: Cannot return more FLOW to the caller than is already in use for staking."
             )
             self.unlockedTokensUsed = self.unlockedTokensUsed - tokens.balance
